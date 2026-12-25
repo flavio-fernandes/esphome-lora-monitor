@@ -63,17 +63,19 @@ Above 1.5 V? Stop, and check the resistors.
 
 ## Connect it to SHED
 
-With everything unplugged:
+SHED is two boards stacked together. **Work on the lower one, the XIAO: the board with the USB port.** Unplug everything and turn SHED over, so the header pins point up at you. The name of each pin is printed next to it:
 
-![Where D0 and GND are](../images/shed-pins.png)
+<img src="../images/shed-pins.png" alt="The underside of the XIAO. D0 is the first pin beside the USB port on one side. On the other side the first pin is VUSB, which is 5 V, and GND is the second." width="560">
 
-- **Red to D0, on the lower board** (the XIAO). Solder it to the side of the header pin.
-- **Black to GND**, on either board.
+- **Red to D0.** Solder it to the side of the pin.
+- **Black to GND**, the same way.
+
+Here is ours, with the red wire on the D0 pin. (Our black wire goes to a hole marked GND on the top board. That works too, because GND is shared.)
+
+![The red wire on the D0 pin of the lower board](../images/shed-d0-wire.jpg)
 
 > [!WARNING]
-> **Use the lower board for D0.** The hole right above it on the top board looks like the same pin but is labelled **DIO1**, and it belongs to the radio. We made that mistake so you don't have to.
-
-![The red wire on the D0 pin](../images/shed-d0-wire.jpg)
+> **The top board has no D0.** Where the two boards line up, the top one has a hole marked **DIO1**, which belongs to the radio. We soldered to it by mistake, so you don't have to.
 
 Check with the meter on beep: red should beep to D0, and **not** to DIO1, GND or 5V.
 
