@@ -13,17 +13,7 @@
 
 ## What happens at every wake
 
-```mermaid
-sequenceDiagram
-    participant S as SHED
-    participant H as HOUSE
-    participant A as Home Assistant
-    Note over S: wakes up, measures
-    S->>H: reading + a fresh random number
-    H->>A: battery voltage, signal...
-    H->>S: the same random number + how long to sleep
-    Note over S: sleeps
-```
+![SHED wakes, measures and sends a reading with a random number to HOUSE. HOUSE updates Home Assistant and answers with the same number and how long to sleep. SHED sleeps.](../images/diagrams/one-wake.png)
 
 No answer within 0.4 seconds? SHED sends again, three times at most.
 

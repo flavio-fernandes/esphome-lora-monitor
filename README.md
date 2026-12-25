@@ -17,17 +17,7 @@ A small battery-side node wakes up, measures the voltage, sends it by LoRa radio
 
 ## How it works
 
-```mermaid
-flowchart LR
-    subgraph far["Far away: no Wi-Fi"]
-        B["12 V battery"] -->|"divided by 11"| S["<b>SHED</b><br/>XIAO ESP32-S3<br/>+ Wio-SX1262"]
-        P["5 V USB power"] --> S
-    end
-    subgraph home["At home"]
-        H["<b>HOUSE</b><br/>XIAO ESP32-S3<br/>+ Wio-SX1262"] -->|"Wi-Fi"| A["Home Assistant"]
-    end
-    S <-->|"LoRa 915 MHz<br/>encrypted"| H
-```
+![A 12 V battery and 5 V USB power feed SHED, which has no Wi-Fi. SHED and HOUSE talk over encrypted LoRa at 915 MHz. HOUSE passes the readings to Home Assistant over Wi-Fi.](images/diagrams/how-it-works.png)
 
 We call the two boards **SHED** (the one by the battery) and **HOUSE** (the one that listens). They are identical; only the firmware differs.
 

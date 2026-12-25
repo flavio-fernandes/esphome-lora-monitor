@@ -4,13 +4,7 @@
 
 SHED can only measure small voltages, so this little circuit divides the battery's voltage by 11: 12.7 V becomes about 1.15 V. It is two resistors and a capacitor.
 
-```mermaid
-flowchart LR
-    BP["Battery +"] --> F["Fuse<br/>close to the battery"] --> R1["R1<br/>330k"] --> M(("middle"))
-    M --> D0["SHED: D0"]
-    M --> R2["R2<br/>33k"] --> G["SHED: GND"]
-    M --> C1["C1<br/>100 nF"] --> G
-```
+![Battery plus goes through a fuse and the 330k resistor R1 to a middle point. D0 on SHED connects to that point. The 33k resistor R2 and the 100 nF capacitor C1 go from it to GND on SHED.](../images/diagrams/circuit.png)
 
 **Only one wire goes to the battery**, to its positive terminal. The negative side comes through SHED's USB cable, which works when SHED's USB power comes from *that same battery* through an adapter that shares its ground. You will check that in test 3. With a single wire there is no way to swap plus and minus and short the battery through your board.
 

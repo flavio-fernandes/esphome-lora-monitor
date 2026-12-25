@@ -1,0 +1,5 @@
+flowchart LR
+    BP["Battery +"] --> F["Fuse<br/>close to the battery"] --> R1["R1<br/>330k"] --> M(("middle"))
+    M --> D0["SHED: D0"]
+    M --> R2["R2<br/>33k"] --> G["SHED: GND"]
+    M --> C1["C1<br/>100 nF"] --> G

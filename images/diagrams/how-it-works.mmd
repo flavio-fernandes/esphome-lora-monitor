@@ -1,0 +1,9 @@
+flowchart LR
+    subgraph far["Far away: no Wi-Fi"]
+        B["12 V battery"] -->|"divided by 11"| S["<b>SHED</b><br/>XIAO ESP32-S3<br/>+ Wio-SX1262"]
+        P["5 V USB power"] --> S
+    end
+    subgraph home["At home"]
+        H["<b>HOUSE</b><br/>XIAO ESP32-S3<br/>+ Wio-SX1262"] -->|"Wi-Fi"| A["Home Assistant"]
+    end
+    S <-->|"LoRa 915 MHz<br/>encrypted"| H
