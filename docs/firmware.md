@@ -39,7 +39,7 @@ On the **Shed battery** device in Home Assistant:
 | **Sleep override time** | 1 to 720 minutes | 20 |
 | **Sleep override ends after** | Hours until it switches itself off. 0 means never | 24 |
 
-SHED hears about a change **at its next wake**, so undoing a 6-hour sleep can take 6 hours. HOUSE remembers these settings when it restarts, and the countdown starts over. SHED never remembers them: if it can't reach HOUSE, it sleeps its usual 20 minutes.
+SHED hears about a change **at its next wake**, so undoing a 6-hour sleep can take 6 hours. HOUSE remembers these settings when it restarts, and the countdown starts over. SHED never remembers them: if it can't reach HOUSE, it sleeps its usual 20 minutes. That also happens if it wakes while you are updating HOUSE.
 
 ### For good
 

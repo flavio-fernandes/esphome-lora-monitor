@@ -90,11 +90,18 @@ Now connect the 9 V battery again and plug SHED into USB. Home Assistant should 
 
 ## Calibrate
 
-At the moment of a new reading, measure the battery with your meter, then work out:
+Ours read about 1% low before this, which is 0.1 V on a 12 V battery.
 
-`battery voltage on the meter ÷ "D0 voltage" in Home Assistant`
+1. For a reading every minute, set **Sleep override time** to 1, turn on **Sleep override**, and unplug and replug SHED.
+2. Measure the voltage with a **multimeter**, to two decimals. Don't trust the display on a power supply: ours was off by more than the error we were trying to fix.
+3. Work out:
 
-Put the result in `dev_ratio` in `esphome/house.yaml` and update HOUSE over Wi-Fi. SHED can stay where it is.
+   `voltage on the meter ÷ "D0 voltage" in Home Assistant`
+
+4. Put the result in `dev_ratio` in `esphome/house.yaml` and update HOUSE over Wi-Fi. SHED can stay where it is.
+5. Turn **Sleep override** off again.
+
+Have an adjustable supply? Do it at three voltages between 11 and 14.5 V and use the average. Ours came out within 0.3% of each other.
 
 ## Reading the numbers
 
