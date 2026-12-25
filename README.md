@@ -126,7 +126,9 @@ Print the cases with **[Enclosures](docs/enclosures.md)**, then put SHED in its 
 | Range from a closed shed, about 500 ft | **Passed:** 143 packets in a row, none missed |
 | Overnight run measuring a 9 V battery | **Passed:** 26 readings in a row, steady within 0.04 V |
 | Both cases | **Printed**, and everything fits |
-| Living in the shed, on its own 12 V battery | **Next up** |
+| Living in the shed, on its own 12 V battery | **Installed** on December 25, 2026, and reporting |
+
+![SHED at work beside the battery in the shed](images/in-the-shed.jpg)
 
 ## Find your way around
 
