@@ -1,0 +1,27 @@
+# RADIO TEST, shed node: send a counter every 10 seconds.
+# No Wi-Fi, no sleep, no voltage reading. Needs no secrets.
+# ATTACH THE LORA ANTENNA BEFORE POWERING THE BOARD.
+
+substitutions:
+  node_name: shed-radio-test
+  radio_rx: "false"
+  rf_rx_gate: ALWAYS_OFF
+
+packages:
+  board: !include ../common/xiao-sx1262.yaml
+
+sensor:
+  - platform: template
+    id: test_counter
+    name: Test counter
+    accuracy_decimals: 0
+    update_interval: 10s
+    lambda: |-
+      static uint32_t n = 0;
+      return ++n;
+
+packet_transport:
+  - platform: sx126x
+    update_interval: 60s     # full rebroadcast; each new count is also sent as it changes
+    sensors:
+      - test_counter

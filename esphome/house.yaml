@@ -1,0 +1,105 @@
+# HOUSE: the receiver. Always listening. Shows each LoRa node in Home Assistant as a sub-device,
+# answers it, and can ask it to sleep for longer or shorter.
+#
+# TO ADD ANOTHER BATTERY NODE: copy the "shed" block under packages, give it its own dev, names and
+# key, add that key to secrets.yaml, and update HOUSE over Wi-Fi. Existing nodes keep working and
+# need no change. See docs/firmware.md.
+#
+# Needs secrets.yaml: wifi_ssid, wifi_password, one LoRa key per node, api_encryption_key,
+# ap_password, ota_password.
+
+substitutions:
+  node_name: lora-house
+  radio_rx: "true"
+  rf_rx_gate: ALWAYS_ON
+
+packages:
+  board: !include common/xiao-sx1262.yaml
+
+  shed: !include
+    file: common/house-battery-device.yaml
+    vars:
+      dev: shed
+      dev_name: Shed battery
+      dev_node: lora-shed
+      dev_key: !secret shed_lora_key
+      # 330k and 33k resistors divide by 11. To calibrate, use:
+      # (multimeter at the battery) / (the "D0 voltage" sensor at the same moment).
+      dev_ratio: "11.0"
+      dev_sleep_s: "1200"       # keep the same as sleep_time_s in shed.yaml
+
+esphome:
+  friendly_name: LoRa House
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+  ap:                           # only appears while it cannot join your network
+    password: !secret ap_password
+
+improv_serial:
+
+api:
+  encryption:
+    key: !secret api_encryption_key     # Home Assistant asks for it; also encrypts OTA updates
+  reboot_timeout: 0s            # keep listening even when Home Assistant is away
+
+ota:
+  - platform: esphome
+    password: !secret ota_password
+
+globals:
+  - {id: last_rssi, type: float, initial_value: "0"}
+  - {id: last_snr, type: float, initial_value: "0"}
+
+sx126x:
+  id: radio
+  on_packet:
+    then:
+      # Runs after the packet's values were handled. A node's reply script publishes these.
+      - lambda: |-
+          id(last_rssi) = rssi;
+          id(last_snr) = snr;
+
+button:
+  - platform: restart
+    name: "Restart"
+    entity_category: config
+
+text_sensor:
+  - platform: wifi_info
+    ip_address:
+      name: IP Address
+      entity_category: diagnostic
+    ssid:
+      name: Connected SSID
+      entity_category: diagnostic
+    bssid:
+      name: Connected BSSID
+      entity_category: diagnostic
+    mac_address:
+      name: Mac Address
+      entity_category: diagnostic
+
+sensor:
+  # HOUSE itself
+  - platform: uptime
+    name: Uptime
+    update_interval: 60s
+    entity_category: diagnostic
+  - platform: wifi_signal
+    id: wifi_signal_db
+    name: WiFi Signal
+    update_interval: 60s
+    entity_category: diagnostic
+    unit_of_measurement: dBm
+    device_class: signal_strength
+  - platform: copy
+    id: wifi_signal_strength
+    name: WiFi Strength Percent
+    source_id: wifi_signal_db
+    filters:
+      - lambda: return std::clamp(2.0f * (x + 100.0f), 0.0f, 100.0f);
+    unit_of_measurement: '%'
+    device_class: ''
+    entity_category: diagnostic

@@ -1,0 +1,58 @@
+# Seeed XIAO ESP32-S3 + Wio-SX1262 (board-to-board version). Shared by both nodes.
+#
+# The including file must set these substitutions:
+#   node_name   ESPHome node name
+#   radio_rx    "true" to listen (house), "false" to only transmit (shed)
+#   rf_rx_gate  ALWAYS_ON on the house node, ALWAYS_OFF on the shed node (GPIO38, see below)
+#
+# Pins come from Meshtastic's public definition of this board
+# (variants/esp32s3/seeed_xiao_s3/variant.h) and are proven on real boards by tests/.
+
+esphome:
+  name: ${node_name}
+
+esp32:
+  board: seeed_xiao_esp32s3
+  variant: esp32s3
+  framework:
+    type: esp-idf
+
+logger:
+  level: DEBUG
+  hardware_uart: USB_SERIAL_JTAG
+
+spi:
+  clk_pin: GPIO7
+  miso_pin: GPIO8
+  mosi_pin: GPIO9
+
+# GPIO38 enables the receive path of the antenna switch; DIO2 enables the transmit path.
+# The link is one-way, so each node holds GPIO38 at one level and never has to switch it.
+switch:
+  - platform: gpio
+    id: rf_rx_enable
+    pin: GPIO38
+    internal: true
+    restore_mode: ${rf_rx_gate}
+
+sx126x:
+  id: radio
+  hw_version: sx1262
+  cs_pin: GPIO41
+  rst_pin: GPIO42
+  busy_pin: GPIO40
+  dio1_pin: GPIO39
+  rf_switch: true          # the radio drives the transmit path itself, through DIO2
+  tcxo_voltage: 1_8V
+  modulation: LORA
+  frequency: 915000000
+  # Keep 500 kHz: a fixed-frequency 902-928 MHz transmitter in the US needs that bandwidth
+  # under FCC 15.247. Both nodes must use identical radio settings.
+  bandwidth: 500_0kHz
+  spreading_factor: 9
+  coding_rate: CR_4_5
+  preamble_size: 8
+  sync_value: [0x14, 0x24]
+  crc_enable: true
+  pa_power: 14
+  rx_start: ${radio_rx}

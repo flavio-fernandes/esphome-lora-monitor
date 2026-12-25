@@ -1,0 +1,91 @@
+# RADIO TEST, house node: receive the shed node's counter and judge the link.
+# No Wi-Fi yet. Needs no secrets. Attach the LoRa antenna before powering the board.
+#
+# Read the log for lines tagged "test":
+#   signal ...      strength of every packet heard
+#   count ...       a new count arrived, with totals
+#   MISSED ...      counts were skipped
+#   NO PACKET ...   nothing new for more than 25 seconds
+#   PASS / FAIL     verdict, 10 minutes after the first count (repeats every 10 minutes)
+
+substitutions:
+  node_name: house-radio-test
+  radio_rx: "true"
+  rf_rx_gate: ALWAYS_ON
+
+packages:
+  board: !include ../common/xiao-sx1262.yaml
+
+globals:
+  - {id: last_count, type: int, initial_value: "-1"}
+  - {id: received, type: int, initial_value: "0"}
+  - {id: missed, type: int, initial_value: "0"}
+  - {id: silent, type: bool, initial_value: "false"}
+  - {id: restarted, type: bool, initial_value: "false"}
+  - {id: window_start, type: uint32_t, initial_value: "0"}
+  - {id: last_heard, type: uint32_t, initial_value: "0"}
+
+sx126x:
+  id: radio
+  on_packet:
+    then:
+      - lambda: |-
+          ESP_LOGI("test", "signal rssi=%.0f dBm snr=%.1f dB bytes=%u", rssi, snr, (unsigned) x.size());
+
+packet_transport:
+  - platform: sx126x
+
+sensor:
+  - platform: packet_transport
+    provider: shed-radio-test
+    remote_id: test_counter
+    id: remote_counter
+    name: Shed test counter
+    internal: true           # log only; Home Assistant comes later
+    accuracy_decimals: 0
+    on_value:
+      then:
+        - lambda: |-
+            if (std::isnan(x)) return;                  // sent by a shed node that has no count yet
+            const int n = (int) x;
+            if (n == id(last_count)) return;            // the 60 s rebroadcast repeats a count
+            const uint32_t now = millis();
+            if (id(last_count) < 0) {
+              id(window_start) = now;
+            } else if (n < id(last_count)) {
+              id(restarted) = true;
+              ESP_LOGW("test", "shed node restarted: count went from %d to %d", id(last_count), n);
+            } else if (n > id(last_count) + 1) {
+              id(missed) += n - id(last_count) - 1;
+              ESP_LOGW("test", "MISSED %d count(s) before %d", n - id(last_count) - 1, n);
+            }
+            id(last_count) = n;
+            id(last_heard) = now;
+            id(received) += 1;
+            ESP_LOGI("test", "count=%d received=%d missed=%d", n, id(received), id(missed));
+
+interval:
+  - interval: 5s
+    then:
+      - lambda: |-
+          const uint32_t now = millis();
+          if (id(last_count) < 0) {
+            ESP_LOGW("test", "NO PACKET yet: is the shed node powered, with its antenna on?");
+            return;
+          }
+          if (now - id(last_heard) > 25000) {
+            id(silent) = true;
+            ESP_LOGW("test", "NO PACKET for %u s", (unsigned) ((now - id(last_heard)) / 1000));
+          }
+          if (now - id(window_start) >= 600000) {
+            // 10 minutes at one count per 10 s is 60 counts; 59 allows for the window's edges.
+            const bool ok = id(received) >= 59 && id(missed) == 0 && !id(silent) && !id(restarted);
+            ESP_LOGI("test", "%s: 10 minutes, received=%d missed=%d silent=%s shed_restarted=%s",
+                     ok ? "PASS" : "FAIL", id(received), id(missed),
+                     id(silent) ? "yes" : "no", id(restarted) ? "yes" : "no");
+            id(window_start) = now;
+            id(received) = 0;
+            id(missed) = 0;
+            id(silent) = false;
+            id(restarted) = false;
+          }

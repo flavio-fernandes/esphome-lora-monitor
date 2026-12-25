@@ -1,0 +1,17 @@
+# Home Assistant and ESPHome on your own computer, to try this project out.
+# Already have both? Then you don't need this file.
+#
+#   docker compose up -d       start      Home Assistant: http://localhost:8123
+#   docker compose down        stop       ESPHome:        http://localhost:6052
+services:
+  homeassistant:
+    image: ghcr.io/home-assistant/home-assistant:stable
+    restart: unless-stopped
+    ports: ["8123:8123"]
+    volumes: ["./homeassistant:/config"]
+
+  esphome:
+    image: ghcr.io/esphome/esphome:2026.12.2
+    restart: unless-stopped
+    ports: ["6052:6052"]
+    volumes: ["./esphome:/config"]

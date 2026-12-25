@@ -1,0 +1,12 @@
+# Your keys and passwords
+secrets.yaml
+# Build output. Compiled firmware contains your keys, so never commit a .bin file
+.esphome/
+*.bin
+# ESPHome adds these by itself
+esphome/.gitignore
+esphome/tests/.gitignore
+# The test Home Assistant's own files
+/homeassistant/
+__pycache__/
+*.gcode

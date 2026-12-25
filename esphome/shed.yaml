@@ -1,0 +1,161 @@
+# SHED: the battery node. Wake, measure the battery, send, listen briefly for HOUSE, sleep.
+# ATTACH THE LORA ANTENNA BEFORE POWERING THE BOARD.
+#
+# It sends the raw voltage on D0, not the battery voltage. HOUSE does the scaling, so the
+# calibration can be changed over Wi-Fi without fetching this board from the shed.
+#
+# How long it sleeps:
+#   wakes 1, 2 and 3 after a power-up or reset   3, 5 and 10 seconds
+#   after that                                   what HOUSE asks for in its reply, if anything
+#   otherwise                                    sleep_time below
+# Nothing HOUSE asks for is remembered here. If HOUSE is off or stops asking, SHED is back to
+# sleep_time at its next wake.
+#
+# TO REFLASH: unplug it, plug it in, and flash within 60 seconds. While it sleeps, the computer
+# cannot see it.
+#
+# Needs shed_lora_key in secrets.yaml. HOUSE must have the same key.
+
+substitutions:
+  node_name: lora-shed          # HOUSE listens for this name
+  radio_rx: "false"
+  rf_rx_gate: ALWAYS_OFF
+  sleep_time_s: "1200"          # 20 minutes
+
+packages:
+  board: !include common/xiao-sx1262.yaml
+
+esphome:
+  includes:
+    - <driver/gpio.h>
+    - <esp_system.h>
+    - <esp_random.h>
+    - common/shed_rtc.h
+  on_boot:
+    # Before the pins are set up: let go of the radio's select pin, held high during sleep.
+    - priority: 1000
+      then:
+        - lambda: gpio_hold_dis(GPIO_NUM_41);
+    # After everything is set up.
+    - priority: -100
+      then:
+        - component.update: d0_volts        # measured before the radio is used
+        - lambda: |-
+            id(boot_reason).publish_state((int) esp_reset_reason());
+            id(prev_awake_ms).publish_state(rtc_awake_ms);
+            id(prev_sleep_s).publish_state(rtc_sleep_s);
+            id(wake_count).publish_state(++rtc_wakes);
+            // A fresh random number each wake. HOUSE must repeat it, so a recorded old reply
+            // cannot be played back. 24 bits, because it travels as a float.
+            id(expected_nonce) = 1 + (esp_random() & 0x7FFFFF);
+            id(nonce).publish_state(id(expected_nonce));
+        # Send, then listen for the reply. Up to three tries.
+        - while:
+            condition:
+              lambda: return !id(acked) && id(tries) < 3;
+            then:
+              - lambda: id(tries) += 1;
+              - switch.turn_off: rf_rx_enable     # antenna switch to transmit
+              - component.update: lora_link       # returns when the radio has finished sending
+              - switch.turn_on: rf_rx_enable      # antenna switch to receive
+              - sx126x.set_mode_rx: radio
+              - wait_until:
+                  condition:
+                    lambda: return id(acked);
+                  timeout: 400ms
+        - lambda: |-
+            ESP_LOGI("shed", "wake=%u tries=%d reply=%s asked_sleep=%.0f s", (unsigned) rtc_wakes,
+                     id(tries), id(acked) ? "yes" : "no", id(acked) ? id(asked_sleep_s).state : 0.0f);
+        - if:
+            condition:
+              lambda: return esp_reset_reason() != ESP_RST_DEEPSLEEP;
+            then:
+              - logger.log: "Started by power-up or reset: staying awake 60 s for flashing"
+              - delay: 60s
+        - sx126x.set_mode_sleep:
+            id: radio
+            cold: true
+        - switch.turn_off: rf_rx_enable
+        - lambda: |-
+            // A floating select pin could wake the radio, so hold it high through the sleep.
+            gpio_hold_en(GPIO_NUM_41);
+            #if !SOC_GPIO_SUPPORT_HOLD_SINGLE_IO_IN_DSLP
+            gpio_deep_sleep_hold_en();
+            #endif
+            static const uint32_t FIRST_SLEEPS_S[] = {3, 5, 10};
+            rtc_sleep_s = ${sleep_time_s};
+            if (rtc_wakes <= 3) {
+              rtc_sleep_s = FIRST_SLEEPS_S[rtc_wakes - 1];
+            } else if (id(acked) && id(asked_sleep_s).state >= 1) {
+              // Never shorter than 10 s nor longer than 12 h, whatever was asked.
+              rtc_sleep_s = (uint32_t) std::clamp(id(asked_sleep_s).state, 10.0f, 43200.0f);
+            }
+            rtc_awake_ms = millis();
+        - deep_sleep.enter:
+            id: sleeper
+            sleep_duration: !lambda return rtc_sleep_s * 1000;
+
+globals:
+  - {id: expected_nonce, type: uint32_t, initial_value: "0"}
+  - {id: acked, type: bool, initial_value: "false"}
+  - {id: tries, type: int, initial_value: "0"}
+
+deep_sleep:
+  id: sleeper
+
+sensor:
+  - platform: adc
+    id: d0_volts                # battery voltage / 11, about 1.15 V at 12.7 V
+    pin: GPIO1                  # D0
+    attenuation: 6db            # good to about 1.75 V, which is a 19 V battery
+    samples: 64
+    accuracy_decimals: 4
+    update_interval: never
+  - platform: template
+    id: boot_reason             # esp_reset_reason(): 1 power-up, 8 deep-sleep wake, 9 brownout
+    update_interval: never
+  - platform: template
+    id: prev_awake_ms
+    update_interval: never
+  - platform: template
+    id: prev_sleep_s
+    update_interval: never
+  - platform: template
+    id: wake_count
+    update_interval: never
+  - platform: template
+    id: nonce
+    update_interval: never
+  # From HOUSE. The sleep time comes before the nonce in the packet, so it is already here when
+  # the nonce is checked.
+  - platform: packet_transport
+    provider: lora-house
+    remote_id: shed_reply_sleep_s
+    id: asked_sleep_s
+    internal: true
+  - platform: packet_transport
+    provider: lora-house
+    remote_id: shed_reply_nonce
+    id: reply_nonce
+    internal: true
+    on_value:
+      then:
+        - lambda: if ((uint32_t) x == id(expected_nonce)) id(acked) = true;
+
+packet_transport:
+  - platform: sx126x
+    id: lora_link
+    update_interval: never
+    encryption: !secret shed_lora_key
+    rolling_code_enable: true   # stops an old recorded packet from being replayed
+    providers:
+      - name: lora-house
+        encryption: !secret shed_lora_key
+    # The nonce goes last: HOUSE replies when it arrives.
+    sensors:
+      - d0_volts
+      - boot_reason
+      - prev_awake_ms
+      - prev_sleep_s
+      - wake_count
+      - nonce

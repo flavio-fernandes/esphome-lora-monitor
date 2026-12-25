@@ -1,0 +1,272 @@
+# One battery sensor node as HOUSE sees it. house.yaml includes this file once per node.
+#
+# Vars, all required:
+#   dev            short id, letters and underscores, different for each node: shed
+#   dev_name       name of the device in Home Assistant: Shed battery
+#   dev_node       the node's own ESPHome name: lora-shed
+#   dev_key        its LoRa key, from secrets.yaml. Give every node a different one.
+#   dev_ratio      battery volts = D0 volts x this
+#   dev_sleep_s    the node's own sleep time, in seconds
+
+esphome:
+  devices:
+    - id: ${dev}_device
+      name: ${dev_name}
+      relation: via             # "connected via HOUSE", like a BLE device behind a proxy
+
+globals:
+  - {id: "${dev}_last_wake", type: int, initial_value: "-1"}
+  - {id: "${dev}_last_heard", type: uint32_t, initial_value: "0"}
+  - {id: "${dev}_lost_n", type: int, initial_value: "0"}
+  - {id: "${dev}_missed_n", type: int, initial_value: "0"}
+  - {id: "${dev}_expect_s", type: uint32_t, initial_value: "${dev_sleep_s}"}   # until its next wake
+  - {id: "${dev}_override_from", type: uint32_t, initial_value: "0"}
+
+# This node's own radio link. It carries this node's key, and ignores every other node.
+packet_transport:
+  - platform: sx126x
+    id: ${dev}_link
+    update_interval: never
+    encryption: ${dev_key}
+    rolling_code_enable: true
+    providers:
+      - name: ${dev_node}
+        encryption: ${dev_key}
+    sensors:                    # the reply. The nonce goes last.
+      - ${dev}_reply_sleep_s
+      - ${dev}_reply_nonce
+
+script:
+  - id: ${dev}_reply
+    mode: restart
+    then:
+      - delay: 20ms             # lets the node switch from sending to listening
+      - lambda: |-
+          id(${dev}_rssi).publish_state(id(last_rssi));
+          id(${dev}_snr).publish_state(id(last_snr));
+          // A temporary override switches itself off.
+          if (id(${dev}_override_on).state && id(${dev}_override_hours).state > 0 &&
+              millis() - id(${dev}_override_from) > id(${dev}_override_hours).state * 3600000.0f) {
+            ESP_LOGI("${dev}", "sleep override has expired");
+            id(${dev}_override_on).turn_off();
+          }
+          const float ask = id(${dev}_override_on).state ? id(${dev}_override_min).state * 60.0f : 0.0f;
+          id(${dev}_expect_s) = ask > 0 ? (uint32_t) ask : ${dev_sleep_s};
+          id(${dev}_reply_sleep_s).publish_state(ask);
+          id(${dev}_reply_nonce).publish_state(id(${dev}_nonce).state);
+      - switch.turn_off: rf_rx_enable
+      - component.update: ${dev}_link     # returns when the radio has finished sending
+      - switch.turn_on: rf_rx_enable
+
+switch:
+  - platform: template
+    id: ${dev}_override_on
+    device_id: ${dev}_device
+    name: Sleep override        # off = the node's own sleep time
+    icon: mdi:sleep
+    entity_category: config
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_OFF   # off at first; after that, HOUSE remembers it
+    on_turn_on:
+      - lambda: id(${dev}_override_from) = millis();
+
+number:
+  - platform: template
+    id: ${dev}_override_min
+    device_id: ${dev}_device
+    name: Sleep override time
+    icon: mdi:timer-outline
+    entity_category: config
+    unit_of_measurement: min
+    mode: box
+    min_value: 1
+    max_value: 720
+    step: 1
+    initial_value: 20
+    restore_value: true
+    optimistic: true
+  - platform: template
+    id: ${dev}_override_hours
+    device_id: ${dev}_device
+    name: Sleep override ends after     # 0 = stays on until switched off
+    icon: mdi:timer-sand
+    entity_category: config
+    unit_of_measurement: h
+    mode: box
+    min_value: 0
+    max_value: 168
+    step: 1
+    initial_value: 24
+    restore_value: true
+    optimistic: true
+
+binary_sensor:
+  - platform: template
+    id: ${dev}_overdue
+    device_id: ${dev}_device
+    name: No recent reading
+    device_class: problem
+
+sensor:
+  - platform: template
+    id: ${dev}_battery
+    device_id: ${dev}_device
+    name: Battery voltage
+    device_class: voltage
+    state_class: measurement
+    unit_of_measurement: V
+    accuracy_decimals: 2
+    update_interval: never
+  - platform: template
+    id: ${dev}_rssi
+    device_id: ${dev}_device
+    name: LoRa signal
+    device_class: signal_strength
+    unit_of_measurement: dBm
+    accuracy_decimals: 0
+    entity_category: diagnostic
+    update_interval: never
+  - platform: template
+    id: ${dev}_snr
+    device_id: ${dev}_device
+    name: LoRa SNR
+    unit_of_measurement: dB
+    accuracy_decimals: 1
+    entity_category: diagnostic
+    update_interval: never
+  - platform: template
+    id: ${dev}_losses
+    device_id: ${dev}_device
+    name: Power losses
+    accuracy_decimals: 0
+    entity_category: diagnostic
+    update_interval: never
+  - platform: template
+    id: ${dev}_missed
+    device_id: ${dev}_device
+    name: Missed readings
+    accuracy_decimals: 0
+    entity_category: diagnostic
+    update_interval: never
+  - platform: template
+    device_id: ${dev}_device
+    name: Minutes since last reading
+    unit_of_measurement: min
+    accuracy_decimals: 0
+    entity_category: diagnostic
+    update_interval: 60s
+    lambda: |-
+      if (id(${dev}_last_wake) < 0) return NAN;
+      return (millis() - id(${dev}_last_heard)) / 60000;
+  # The reply
+  - platform: template
+    id: ${dev}_reply_sleep_s
+    internal: true
+    update_interval: never
+  - platform: template
+    id: ${dev}_reply_nonce
+    internal: true
+    update_interval: never
+  # From the node
+  - platform: packet_transport
+    transport_id: ${dev}_link
+    provider: ${dev_node}
+    remote_id: d0_volts
+    id: ${dev}_d0
+    device_id: ${dev}_device
+    name: D0 voltage            # for calibration
+    internal: false
+    unit_of_measurement: V
+    accuracy_decimals: 4
+    entity_category: diagnostic
+  - platform: packet_transport
+    transport_id: ${dev}_link
+    provider: ${dev_node}
+    remote_id: boot_reason
+    id: ${dev}_boot_reason
+    internal: true
+  - platform: packet_transport
+    transport_id: ${dev}_link
+    provider: ${dev_node}
+    remote_id: prev_awake_ms
+    id: ${dev}_awake
+    device_id: ${dev}_device
+    name: Last awake time
+    internal: false
+    unit_of_measurement: ms
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: packet_transport
+    transport_id: ${dev}_link
+    provider: ${dev_node}
+    remote_id: prev_sleep_s
+    id: ${dev}_slept
+    device_id: ${dev}_device
+    name: Last sleep time       # shows whether an override was taken
+    internal: false
+    unit_of_measurement: s
+    accuracy_decimals: 0
+    entity_category: diagnostic
+  - platform: packet_transport
+    transport_id: ${dev}_link
+    provider: ${dev_node}
+    remote_id: wake_count
+    id: ${dev}_wakes
+    device_id: ${dev}_device
+    name: Wake count
+    internal: false
+    accuracy_decimals: 0
+    entity_category: diagnostic
+    on_value:
+      then:
+        - lambda: |-
+            if (std::isnan(x)) return;
+            const int n = (int) x;
+            const int before = id(${dev}_last_wake);
+            const uint32_t now = millis();
+            // The same number again within seconds is a repeat, sent because our reply was not
+            // heard. Later than that, it is a node that restarted.
+            if (n == before && now - id(${dev}_last_heard) < 2500) return;
+            if (before >= 0 && n <= before) {
+              id(${dev}_lost_n) += 1;
+              ESP_LOGW("${dev}", "power lost: wake count went from %d to %d, boot reason %.0f",
+                       before, n, id(${dev}_boot_reason).state);
+            } else if (before >= 0 && n > before + 1) {
+              id(${dev}_missed_n) += n - before - 1;
+              ESP_LOGW("${dev}", "missed %d reading(s) before %d", n - before - 1, n);
+            }
+            id(${dev}_last_wake) = n;
+            id(${dev}_last_heard) = now;
+            const float volts = id(${dev}_d0).state * ${dev_ratio}f;
+            ESP_LOGI("${dev}", "wake=%d battery=%.2f V d0=%.4f V slept=%.0f s awake_last=%.0f ms",
+                     n, volts, id(${dev}_d0).state, id(${dev}_slept).state, id(${dev}_awake).state);
+            id(${dev}_battery).publish_state(volts);
+            id(${dev}_losses).publish_state(id(${dev}_lost_n));
+            id(${dev}_missed).publish_state(id(${dev}_missed_n));
+            id(${dev}_overdue).publish_state(false);
+  - platform: packet_transport
+    transport_id: ${dev}_link
+    provider: ${dev_node}
+    remote_id: nonce
+    id: ${dev}_nonce
+    internal: true
+    on_value:
+      then:
+        - if:
+            condition:
+              lambda: return !std::isnan(x);
+            then:
+              - script.execute: ${dev}_reply
+
+interval:
+  - interval: 60s
+    then:
+      - lambda: |-
+          // Overdue after three missed readings and a minute, whatever the current sleep time is.
+          const uint32_t quiet = (millis() - id(${dev}_last_heard)) / 1000;   // from start-up if none yet
+          if (quiet > 3 * id(${dev}_expect_s) + 60 && !(id(${dev}_overdue).has_state() && id(${dev}_overdue).state)) {
+            ESP_LOGW("${dev}", "nothing heard for %u s", (unsigned) quiet);
+            id(${dev}_overdue).publish_state(true);
+            id(${dev}_battery).publish_state(NAN);     // unknown, never an old voltage
+            id(${dev}_d0).publish_state(NAN);
+          }
