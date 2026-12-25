@@ -14,7 +14,7 @@ jobs:
       matrix:
         config: [house, shed, tests/house-radio, tests/shed-radio]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Make throwaway secrets
         run: printf 'test-network\ntest-password\n' | ./esphome/generate_secrets.sh
       - name: Compile
@@ -22,7 +22,7 @@ jobs:
   enclosures:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Rebuild every printable part
         run: |
           docker build -q -t enclosures enclosures
